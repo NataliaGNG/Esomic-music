@@ -6,7 +6,7 @@
 // Von außen gibt es nur eine Funktion: hero.musik(true) flutet die Bühne, hero.musik(false) macht sie wieder hell.
 
 const INK = '#160507', BONE = '#e9ebe8';
-const WEG = 760; // so viele Pixel Scrollen dauert es, bis die Tinte alles bedeckt
+const WEG = 0.7; // nach 70 % einer Bildschirmhöhe Scrollen bedeckt die Tinte alles
 // Startpunkte, von denen aus sich die Tinte ins Logo ausbreitet
 const SEEDS = [[277,383],[445,400],[155,225],[402,411],[601,167],[442,278],[200,303],[416,350],[242,269],[474,413],[311,313],[590,304],[247,381],[113,149],[321,275],[301,416],[329,358],[172,172],[470,379],[207,339],[133,100],[475,280],[555,365],[226,226],[434,233],[268,326],[533,316],[77,152],[182,275],[207,133],[504,182],[526,352],[587,88],[351,318],[349,490],[395,313],[535,218],[366,272],[414,257],[156,321],[507,279],[458,162],[608,136],[574,187],[322,187],[82,196],[525,139],[106,218],[291,206],[359,212],[421,198],[113,321],[249,427],[331,394],[376,126],[372,363],[184,216],[455,195],[322,450],[200,97],[146,255],[602,61],[529,249],[288,242],[426,438],[354,416],[476,328],[493,97],[590,225],[62,241],[440,329],[252,191],[578,340],[500,240],[149,142],[480,135],[548,118],[372,173],[130,346],[467,226],[607,260],[123,179],[104,64],[291,348],[98,295],[463,443],[612,203],[373,462],[289,289],[413,288],[237,299],[315,228],[205,403],[232,156],[538,185],[257,229],[390,235],[176,374],[644,245],[212,267],[496,364],[565,155],[239,350],[80,268],[271,449],[498,67],[133,293],[630,159],[404,379],[355,244],[559,240],[209,180],[143,381],[212,372],[551,271],[440,370],[321,127],[376,393],[560,300],[493,210],[381,433],[502,310],[150,195],[499,396],[219,430],[190,246],[177,344]];
 const AX = 349, AY = 287; // Spiegelachse und Mitte des Logos
@@ -19,7 +19,7 @@ class Hero {
   constructor() {
     const el = (id) => document.getElementById(id);
     this.root = el('buehne'); this.start = el('hero-start'); this.cv = el('tinte'); this.btn = el('hero-play');
-    this.ctl = el('steuerung'); this.sec = el('ueber-uns-bereich'); this.area = el('hero');
+    this.ctl = el('steuerung'); this.auf = [...document.querySelectorAll('.ueber-uns p, .ueber-uns h2, .band-balken, .band-texte')];
     this.head = el('kopf'); this.burger = el('burger'); this.links = [...el('menue').children];
     this.bl = el('balken-links'); this.br = el('balken-rechts');
     this.playing = false;
@@ -121,9 +121,10 @@ class Hero {
 
   // Bewegung: Schwerkraft zieht, Zähigkeit bremst. Schwere Tropfen sind schneller, Nachschub von oben gibt Schübe
   flow(dt) {
-    const goal = clamp(window.scrollY / WEG, 0, 1), snap = this.mq.matches, before = this.p || 0;
-    if (!this.map) { if (!this.g) this.prepare(); this.makeMap(); }
-    this.p = snap ? goal : before + (goal - before) * (1 - Math.exp(-dt * 3.6));
+    if (!this.g) this.prepare();
+    const goal = clamp(window.scrollY / this.weg, 0, 1), snap = this.mq.matches, before = this.p || 0;
+    if (!this.map) this.makeMap();
+    this.p = snap ? goal : before + (goal - before) * (1 - Math.exp(-dt * (3.6 + 4 * Math.abs(goal - before)))) /* nach einem schnellen Wisch holt die Tinte schneller auf */;
     let busy = Math.abs(goal - this.p) > 0.0006;
     this.ink = snap ? 2.3 : (this.ink || 0) + dt * (0.35 + Math.min(1.2, Math.abs(goal - this.p) * 6));
     for (const o of this.map.runs) {
@@ -197,6 +198,7 @@ class Hero {
 
   prepare() {
     const w = this.root.clientWidth, h = this.root.clientHeight, start = this.start.clientHeight;
+    this.weg = start * WEG;
     const dpr = Math.min(2, window.devicePixelRatio || 1, 2880 / w); // Obergrenze spart Speicher auf großen Monitoren
     const mob = w < 700;
     // Größe des Logos: so groß wie möglich, ohne die Knöpfe unten zu berühren
@@ -271,16 +273,23 @@ class Hero {
 
     // Scrollen: Tinte läuft herunter, der Schriftzug wandert in die Kopfzeile
     {
-      const p = this.p, now = clamp(window.scrollY / WEG, 0, 1);
+      const p = this.p, now = clamp(window.scrollY / this.weg, 0, 1);
       if (p > 0.001) {
-        const P = this.curtain(p, w, h), m = soft((p - 0.74) / 0.24), small = w < 700, z = 1 + ((small ? 0.4 : 0.3) - 1) * m, tx = small ? 84 : 128, ty = small ? 36 : 38;
+        const P = this.curtain(p, w, h), m = soft((p - 0.7) / 0.24), small = w < 700, z = 1 + ((small ? 0.4 : 0.3) - 1) * m, tx = small ? 84 : 128, ty = small ? 36 : 38;
         // Schriftzug: auf Papier dunkel, auf Tinte hell, damit er überall lesbar bleibt
         const word = (farbe) => { c.save(); c.translate((tx - cx) * m, (ty - cy) * m); logo(this.schrift, farbe, z); c.restore(); };
         if (m > 0 && this.f < 0.5) word(INK);
         c.fillStyle = INK; c.fill(P, 'evenodd'); c.save(); c.clip(P, 'evenodd'); word(BONE); c.restore();
       }
       this.ctl.style.opacity = 1 - clamp(now * 4.5, 0, 1); this.ctl.style.visibility = now > 0.25 ? 'hidden' : 'visible';
-      this.sec.style.opacity = soft((p - 0.8) / 0.18);
+      // Texte und Fotos tauchen auf, sobald die Tinte über sie hinweggelaufen ist
+      const kante = p >= 0.999 ? 1e5 : this.film(w / 2, p);
+      // und solange der Schriftzug noch unterwegs ist, machen sie ihm Platz
+      const m = soft((p - 0.7) / 0.24), unten = cy + ((w < 700 ? 36 : 38) - cy) * m + 40 * k * (1 - 0.6 * m), frei = soft((p - 0.93) / 0.06);
+      this.auf.map((el) => el.getBoundingClientRect().top - r.top).forEach((y, i) => {
+        const platz = Math.max(frei, soft((y - unten) / 50));
+        this.auf[i].style.opacity = (soft((kante - y - 50) / 110) * platz).toFixed(2);
+      });
       // Kopfzeile wird schwarz, sobald der Schriftzug oben links angekommen ist
       this.head.classList.toggle('fest', p > 0.985);
       // Jeder Menüpunkt schaut nach, ob er gerade auf Tinte oder Papier liegt

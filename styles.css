@@ -118,17 +118,17 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 3px soli
 
 /* ---------- Über uns und Band ---------- */
 
-.ueber-uns { padding: 720px var(--rand) 0; color: var(--knochen); opacity: 0; }
+/* Der Abstand oben gehört zum Scrollweg der Tinte (WEG in hero.js): bei 20 steht "Über uns" in der Bildmitte, wenn sich die Tinte schließt */
+.ueber-uns { padding: 20vh var(--rand) 0; padding-top: 20svh; color: var(--knochen); }
 .ueber-uns h2 { padding-bottom: 20px; }
 .ueber-uns p + p { margin-top: 16px; }
 #ueber-uns { margin-bottom: 12px; font-size: 16px; scroll-margin-top: 110px; }
 .ueber-uns a, .ueber-uns p { pointer-events: auto; }
 
 .band {
-  position: relative; z-index: 2;
   display: flex; flex-direction: column; gap: 28px;
   padding: 40px var(--rand) 72px;
-  background: var(--tinte); color: var(--knochen);
+  color: var(--knochen); pointer-events: auto;   /* der dunkle Grund ist die Tinte selbst */
 }
 .band-balken { display: flex; gap: 8px; height: 500px; }
 .band-balken button {

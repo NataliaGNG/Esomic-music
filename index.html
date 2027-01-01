@@ -80,40 +80,40 @@
         <p>Statt großen Gesten stehen Atmosphäre, Texturen und persönliche Geschichten im Mittelpunkt.</p>
       </div>
     </section>
+
+    <!-- BAND: ein Balken pro Mitglied, der angetippte geht auf -->
+    <section class="band" aria-label="Die Band">
+      <div class="band-balken" id="band-balken">
+        <button type="button" aria-pressed="true" aria-label="Ben zeigen"><img src="bilder/ben.webp" alt="Ben singt ins Mikrofon" loading="lazy"></button>
+        <button type="button" aria-pressed="false" aria-label="Zille zeigen"><img src="bilder/zille.webp" alt="Schlagzeug auf der Bühne" loading="lazy"></button>
+        <button type="button" aria-pressed="false" aria-label="Alex zeigen"><img src="bilder/alex.webp" alt="Alex mit Gitarre am Mikrofon" loading="lazy"></button>
+        <button type="button" aria-pressed="false" aria-label="Tobi zeigen"><img src="bilder/tobi.webp" alt="Tobi spielt Gitarre" loading="lazy"></button>
+      </div>
+      <div class="band-texte" id="band-texte">
+        <div class="aktiv">
+          <h3>Ben</h3>
+          <p class="rolle">Gesang und Gitarre</p>
+          <p>Gründungsmitglied seit 2009. Schreibt die meisten Riffs und lebt für den Live-Sound.</p>
+        </div>
+        <div>
+          <h3>Zille</h3>
+          <!-- Instrument eintragen: <p class="rolle">...</p> -->
+          <p>Hält den Groove zusammen.</p>
+        </div>
+        <div>
+          <h3>Alex</h3>
+          <!-- Instrument eintragen: <p class="rolle">...</p> -->
+          <p>Treibt die Band an.</p>
+        </div>
+        <div>
+          <h3>Tobi</h3>
+          <!-- Instrument eintragen: <p class="rolle">...</p> -->
+          <p>Treibt die Band an.</p>
+        </div>
+      </div>
+    </section>
   </div>
 </div>
-
-<!-- BAND: ein Balken pro Mitglied, der angetippte geht auf -->
-<section class="band" aria-label="Die Band">
-  <div class="band-balken" id="band-balken">
-    <button type="button" aria-pressed="true" aria-label="Ben zeigen"><img src="bilder/ben.webp" alt="Ben singt ins Mikrofon" loading="lazy"></button>
-    <button type="button" aria-pressed="false" aria-label="Zille zeigen"><img src="bilder/zille.webp" alt="Schlagzeug auf der Bühne" loading="lazy"></button>
-    <button type="button" aria-pressed="false" aria-label="Alex zeigen"><img src="bilder/alex.webp" alt="Alex mit Gitarre am Mikrofon" loading="lazy"></button>
-    <button type="button" aria-pressed="false" aria-label="Tobi zeigen"><img src="bilder/tobi.webp" alt="Tobi spielt Gitarre" loading="lazy"></button>
-  </div>
-  <div class="band-texte" id="band-texte">
-    <div class="aktiv">
-      <h3>Ben</h3>
-      <p class="rolle">Gesang und Gitarre</p>
-      <p>Gründungsmitglied seit 2009. Schreibt die meisten Riffs und lebt für den Live-Sound.</p>
-    </div>
-    <div>
-      <h3>Zille</h3>
-      <!-- Instrument eintragen: <p class="rolle">...</p> -->
-      <p>Hält den Groove zusammen.</p>
-    </div>
-    <div>
-      <h3>Alex</h3>
-      <!-- Instrument eintragen: <p class="rolle">...</p> -->
-      <p>Treibt die Band an.</p>
-    </div>
-    <div>
-      <h3>Tobi</h3>
-      <!-- Instrument eintragen: <p class="rolle">...</p> -->
-      <p>Treibt die Band an.</p>
-    </div>
-  </div>
-</section>
 
 <!-- RELEASES: data-spotify sagt dem Player, was er spielen soll.
      Eigene Musikdatei: in einen Ordner "musik" legen und beim Song data-mp3="musik/candyland.mp3" ergänzen.
