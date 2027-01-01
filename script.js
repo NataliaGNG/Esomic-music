@@ -27,96 +27,150 @@ balken.forEach((knopf, nr) => knopf.addEventListener('click', () => {
 
 
 /* ---------- Musik ----------
-   Alle Play-Knöpfe steuern denselben Spotify-Player. Er wird erst beim ersten Klick geladen,
-   vorher fließen keine Daten zu Spotify. Der Player meldet zurück, ob wirklich etwas läuft. */
+   Ein Song mit data-mp3 läuft über das <audio> des Browsers. Alle anderen laufen über Spotify.
+   Spotify wird erst beim ersten Klick geladen, vorher fließen keine Daten dorthin. */
 
 const songs = [...document.querySelectorAll('.song')];
 let aktuell = 0;        // Nummer des gewählten Songs
 let laeuft = false;
-let player = null;      // Fernbedienung für Spotify, sobald geladen
-let gestartet = false;  // hat Spotify für diesen Song schon Ton gemeldet?
-let wecker = 0;
+const ton = new Audio();
 
-function zeige() {
-  songs.forEach((song, i) => {
-    const an = laeuft && i === aktuell, knopf = song.querySelector('.song-play');
-    song.classList.toggle('gewaehlt', i === aktuell);
-    song.classList.toggle('an', an);
-    knopf.classList.toggle('laeuft', an);
-    knopf.setAttribute('aria-label', (an ? 'Pause: ' : 'Abspielen: ') + song.dataset.titel);
-  });
-  const titel = songs[aktuell].dataset.titel;
-  document.body.classList.toggle('spielt', laeuft);
-  $('hero-play').setAttribute('aria-label', laeuft ? 'Pause' : titel + ' abspielen');
-  $('hero-status').textContent = laeuft ? 'Läuft gerade:' : 'Jetzt reinhören:';
-  $('hero-titel').textContent = titel;
-  hero.musik(laeuft);
-}
-
+// Überträgt den Zustand auf alle Knöpfe und auf die Tinte
 function stelle(an) {
   laeuft = an;
-  clearTimeout(wecker);
-  zeige();
+  songs.forEach((song, i) => {
+    const hier = an && i === aktuell, knopf = song.querySelector('.song-play');
+    song.classList.toggle('gewaehlt', i === aktuell);
+    song.classList.toggle('an', hier);
+    knopf.classList.toggle('laeuft', hier);
+    knopf.setAttribute('aria-label', (hier ? 'Pause: ' : 'Abspielen: ') + song.dataset.titel);
+  });
+  const titel = songs[aktuell].dataset.titel;
+  document.body.classList.toggle('spielt', an);
+  $('hero-play').setAttribute('aria-label', an ? 'Pause' : titel + ' abspielen');
+  $('hero-status').textContent = an ? 'Läuft gerade:' : 'Jetzt reinhören:';
+  $('hero-titel').textContent = titel;
+  hero.musik(an);
 }
 
-// Startet Spotify nicht von selbst, geht die Anzeige zurück. Der Player bleibt sichtbar und lässt sich direkt antippen.
-function warteAufTon() {
-  gestartet = false;
-  clearTimeout(wecker);
-  wecker = setTimeout(() => { if (!gestartet) stelle(false); }, 8000);
-}
-
-function ladePlayer() {
-  $('player').hidden = false;
-  document.body.classList.add('player-offen');
-  const platz = document.createElement('div');
-  $('player').append(platz);
-
-  window.onSpotifyIframeApiReady = (api) => {
-    const adresse = songs[aktuell].dataset.spotify;
-    api.createController(platz, { uri: adresse, width: '100%', height: 80 }, (p) => {
-      player = p;
-      p.addListener('ready', () => {
-        if (songs[aktuell].dataset.spotify !== adresse) p.loadUri(songs[aktuell].dataset.spotify);
-        if (laeuft) p.play();
-      });
-      p.addListener('playback_update', (e) => {
-        const pause = e.data.isPaused;
-        if (!pause && !e.data.isBuffering) gestartet = true;
-        if (!pause && !laeuft && !e.data.isBuffering) stelle(true);   // direkt im Player gestartet
-        if (pause && gestartet && laeuft) stelle(false);              // dort pausiert oder Song zu Ende
-      });
-    });
-  };
-  const skript = document.createElement('script');
-  skript.src = 'https://open.spotify.com/embed/iframe-api/v1';
-  skript.async = true;
-  skript.onerror = () => { $('player').hidden = true; document.body.classList.remove('player-offen'); skript.remove(); $('player').replaceChildren(); geladen = false; stelle(false); };
-  document.head.append(skript);
-}
-
-let geladen = false;
 function druecke(nr) {
-  if (laeuft && nr === aktuell) {
-    if (player) player.pause();
+  const neu = nr !== aktuell, mp3 = songs[nr].dataset.mp3;
+  if (laeuft && !neu) {
+    ton.pause();
+    spotify.pause();
     stelle(false);
     return;
   }
-  const neu = nr !== aktuell;
   aktuell = nr;
+  stelle(true);
   // am Handy den Song in die Mitte des Karussells holen
   const reihe = songs[nr].parentElement;
   reihe.scrollTo({ left: songs[nr].offsetLeft - reihe.offsetLeft - (reihe.clientWidth - songs[nr].clientWidth) / 2, behavior: 'smooth' });
-  stelle(true);
-  warteAufTon();
-  if (!geladen) { geladen = true; ladePlayer(); }
-  else if (player) {
-    if (neu) player.loadUri(songs[nr].dataset.spotify);
-    neu ? player.play() : player.resume();
+
+  if (mp3) {
+    spotify.schliesse();
+    if (!ton.src.endsWith(mp3)) ton.src = mp3;
+    ton.play().catch(() => stelle(false));
+  } else {
+    ton.pause();
+    spotify.spiele(songs[nr]);
   }
 }
+ton.addEventListener('ended', () => stelle(false));
 songs.forEach((song, nr) => song.querySelector('.song-play').addEventListener('click', () => druecke(nr)));
 $('hero-play').addEventListener('click', () => druecke(aktuell));
+
+
+/* ---------- Spotify-Kasten ----------
+   Sichtbar wird er erst, wenn Spotify sich meldet. Meldet es sich nicht, steht dort stattdessen ein Link. */
+
+const spotify = {
+  api: null,         // Spotifys Programm, nach dem Laden
+  player: null,      // Fernbedienung für den geöffneten Kasten
+  bereit: false,
+  toene: false,      // hat der Song schon Ton gegeben?
+  wecker: 0,
+
+  spiele(song) {
+    this.toene = false;
+    clearTimeout(this.wecker);
+    if (this.player && this.bereit) {
+      if (this.adresse === song.dataset.spotify) this.player.resume();
+      else { this.adresse = song.dataset.spotify; this.player.loadUri(this.adresse); this.player.play(); }
+      // Kommt kein Ton, geht die Anzeige zurück. Im Kasten lässt sich der Song dann direkt antippen
+      this.wecker = setTimeout(() => { if (!this.toene) stelle(false); }, 8000);
+      return;
+    }
+    this.schliesse();
+    this.adresse = song.dataset.spotify;
+    $('player').className = 'player laedt';
+    $('player').hidden = false;
+    this.wecker = setTimeout(() => this.stoerung(song), 8000);
+    if (this.api) { this.oeffne(); return; }
+    window.onSpotifyIframeApiReady = (api) => { this.api = api; if (!$('player').hidden) this.oeffne(); };
+    if (this.skript) return;
+    this.skript = document.createElement('script');
+    this.skript.src = 'https://open.spotify.com/embed/iframe-api/v1';
+    this.skript.onerror = () => { this.skript.remove(); this.skript = null; this.stoerung(songs[aktuell]); };
+    document.head.append(this.skript);
+  },
+
+  oeffne() {
+    const platz = document.createElement('div');
+    $('player-platz').replaceChildren(platz);
+    this.api.createController(platz, { uri: this.adresse, width: '100%', height: 80 }, (p) => {
+      this.player = p;
+      p.addListener('ready', () => {
+        if (this.player !== p || this.bereit) return;
+        this.bereit = true;
+        $('player').className = 'player';
+        document.body.classList.add('player-offen');
+        clearTimeout(this.wecker);
+        if (!laeuft) return;
+        p.play();
+        this.wecker = setTimeout(() => { if (!this.toene) stelle(false); }, 8000);
+      });
+      p.addListener('playback_update', (e) => {
+        if (this.player !== p || e.data.isBuffering) return;
+        if (!e.data.isPaused) { this.toene = true; if (!laeuft) stelle(true); }
+        else if (this.toene && laeuft) stelle(false);   // im Kasten pausiert oder Song zu Ende
+      });
+    });
+  },
+
+  stoerung(song) {
+    if ($('player').hidden) return;
+    this.leere();
+    const link = document.createElement('a');
+    link.href = song.querySelector('a').href; link.target = '_blank'; link.rel = 'noopener';
+    link.textContent = song.dataset.titel + ' auf Spotify öffnen';
+    $('player-meldung').replaceChildren('Der Player lädt gerade nicht. ', link);
+    $('player').className = 'player gestoert';
+    document.body.classList.add('player-offen');
+    stelle(false);
+  },
+
+  pause() { clearTimeout(this.wecker); if (this.player && this.bereit) this.player.pause(); else this.schliesse(); },
+
+  leere() {
+    clearTimeout(this.wecker);
+    const p = this.player;
+    this.player = null; this.bereit = false; this.toene = false;
+    if (p) p.destroy();
+    $('player-platz').replaceChildren();
+  },
+
+  schliesse() {
+    this.leere();
+    $('player').hidden = true;
+    document.body.classList.remove('player-offen');
+  },
+};
+$('player-zu').addEventListener('click', () => {
+  const warSpotify = !songs[aktuell].dataset.mp3;
+  spotify.schliesse();
+  if (warSpotify) stelle(false);
+});
 
 
 /* ---------- Formular ----------

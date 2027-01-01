@@ -2,6 +2,7 @@
 // Grundprinzip: tick() läuft etwa 60 Mal pro Sekunde, zählt die Zeit weiter und ruft draw() auf.
 // Wenn nichts mehr in Bewegung ist, hält die Schleife an und spart Akku. wake() weckt sie wieder auf.
 //
+// Das Logo wird in jedem Bild direkt aus seinen Umrissen gezeichnet (logo.js), ohne Zwischenspeicher.
 // Von außen gibt es nur eine Funktion: hero.musik(true) flutet die Bühne, hero.musik(false) macht sie wieder hell.
 
 const INK = '#160507', BONE = '#e9ebe8';
@@ -18,22 +19,26 @@ class Hero {
   constructor() {
     const el = (id) => document.getElementById(id);
     this.root = el('buehne'); this.start = el('hero-start'); this.cv = el('tinte'); this.btn = el('hero-play');
-    this.ctl = el('steuerung'); this.hint = el('hinweis'); this.sec = el('ueber-uns-bereich'); this.area = el('hero');
+    this.ctl = el('steuerung'); this.sec = el('ueber-uns-bereich'); this.area = el('hero');
     this.head = el('kopf'); this.burger = el('burger'); this.links = [...el('menue').children];
     this.bl = el('balken-links'); this.br = el('balken-rechts');
     this.playing = false;
     this.t = 0;      // Zeit seit dem Laden
     this.f = 0;      // wie weit die Bühne geflutet ist, 0 bis 1
-    this.beat = 0; this.amp = 0; this.drops = []; this.px = null; this.last = 0; this.raf = 0; this.p = 0;
+    this.beat = 0; this.amp = 0; this.last = 0; this.raf = 0; this.p = 0;
     this.mq = matchMedia('(prefers-reduced-motion: reduce)');
-    this.inkImg = new Image(); this.wordImg = new Image();
-    [[this.inkImg, 'bilder/klecks.svg'], [this.wordImg, 'bilder/klecks-schriftzug.svg']].forEach(([i, src]) => { i.onload = () => this.wake(); i.src = src; });
+    this.klecks = new Path2D(KLECKS); this.schrift = new Path2D(SCHRIFTZUG);
+    this.beide = new Path2D(KLECKS); this.beide.addPath(this.schrift);
 
     window.addEventListener('scroll', () => this.wake(), { passive: true });
     this.mq.addEventListener('change', () => this.wake());
-    new ResizeObserver(() => { this.sprites = null; this.map = null; this.full = false; this.wake(); }).observe(this.root);
-    this.cv.addEventListener('pointerdown', this.paint);
-    this.cv.addEventListener('pointermove', this.paint);
+    new ResizeObserver(() => { this.g = null; this.map = null; this.full = false; this.wake(); }).observe(this.root);
+    // Handys räumen den Grafikspeicher manchmal auf, wenn man die App wechselt. Danach einmal neu malen
+    const neu = () => { this.full = false; this.wake(); };
+    this.cv.addEventListener('contextrestored', neu);
+    window.addEventListener('pageshow', neu);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) neu(); });
+    this.wake();
   }
 
   musik(an) { this.playing = an; this.wake(); }
@@ -42,35 +47,20 @@ class Hero {
   // Ein Bild nach dem anderen: Zeit weiterzählen, dann neu malen
   tick = (now) => {
     this.raf = 0;
-    if (!this.inkImg.naturalWidth || !this.wordImg.naturalWidth) return;
     const dt = this.last ? Math.min(0.05, (now - this.last) / 1000) : 0; this.last = now;
     const on = this.playing, still = this.mq.matches;
-    if (still) { this.t = 9; this.f = on ? 1 : 0; this.amp = 0; this.drops = []; }
+    if (still) { this.t = 9; this.f = on ? 1 : 0; this.amp = 0; }
     else {
       this.t += dt;
       this.f = clamp(this.f + (on ? dt / 1.5 : -dt / 1.1), 0, 1);
       this.amp = clamp(this.amp + (on ? dt : -dt * 2), 0, 1);
       if (on) this.beat += dt;
-      this.drops.forEach((d) => { d.age += dt; });
-      this.drops = this.drops.filter((d) => d.age < d.life);
     }
     const wet = this.flow(dt), covered = this.p >= 0.999;
     if (!covered || !this.full) this.draw();
     this.full = covered; // alles schwarz: erst wieder malen, wenn hochgescrollt wird
-    const busy = !still && (wet || (!covered && (this.t < 4.2 || on || this.f > 0 || this.amp > 0 || this.drops.length)));
+    const busy = !still && (wet || (!covered && (this.t < 4.2 || on || this.f > 0 || this.amp > 0)));
     if (busy) this.raf = requestAnimationFrame(this.tick);
-  };
-
-  // Berühren malt Kleckse, draw() spiegelt sie auf die andere Seite
-  paint = (e) => {
-    if (this.mq.matches || !this.g) return;
-    const r = this.root.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
-    const tap = e.type === 'pointerdown', d = this.px ? Math.hypot(x - this.px[0], y - this.px[1]) : 99;
-    if (y > this.start.clientHeight - (this.g.w < 700 ? 270 : 150) || (!tap && d < 38)) return;
-    this.px = [x, y];
-    this.drops.push({ x, y, age: 0, life: tap ? 5 : 2.6, seed: Math.random() * 999, R: tap ? 34 + Math.random() * 20 : 7 + Math.random() * 12 });
-    if (this.drops.length > 36) this.drops.shift();
-    this.wake();
   };
 
   // Tintenform: ein unruhiger Kreis mit Fingern und Spritzern. m = -1 spiegelt.
@@ -132,7 +122,7 @@ class Hero {
   // Bewegung: Schwerkraft zieht, Zähigkeit bremst. Schwere Tropfen sind schneller, Nachschub von oben gibt Schübe
   flow(dt) {
     const goal = clamp(window.scrollY / WEG, 0, 1), snap = this.mq.matches, before = this.p || 0;
-    if (!this.map) { if (!this.sprites) this.prepare(); this.makeMap(); }
+    if (!this.map) { if (!this.g) this.prepare(); this.makeMap(); }
     this.p = snap ? goal : before + (goal - before) * (1 - Math.exp(-dt * 3.6));
     let busy = Math.abs(goal - this.p) > 0.0006;
     this.ink = snap ? 2.3 : (this.ink || 0) + dt * (0.35 + Math.min(1.2, Math.abs(goal - this.p) * 6));
@@ -214,22 +204,19 @@ class Hero {
     const top = mob ? 92 : Math.max(78, (start - 136 - 470 * k) / 2);
     this.g = { w, h, dpr, k, ox: w / 2 - AX * k, oy: top - 41 * k };
     this.cv.width = w * dpr; this.cv.height = h * dpr;
-    const mk = () => { const c = document.createElement('canvas'); c.width = w * dpr; c.height = h * dpr; const x = c.getContext('2d'); x.scale(dpr, dpr); return { c, x }; };
-    const tint = (img, col) => {
-      const s = mk(); s.x.drawImage(img, this.g.ox, this.g.oy, 687 * k, 577 * k);
-      s.x.globalCompositeOperation = 'source-in'; s.x.fillStyle = col; s.x.fillRect(0, 0, w, h); return s.c;
-    };
-    this.sprites = { ink: tint(this.inkImg, INK), word: tint(this.wordImg, BONE), inkN: tint(this.inkImg, BONE), wordN: tint(this.wordImg, BONE), wordI: tint(this.wordImg, INK) };
-    this.tmp = mk();
   }
 
   draw() {
-    if (!this.sprites) this.prepare();
-    const { w, h, dpr, k, ox, oy } = this.g, S = this.sprites, c = this.cv.getContext('2d'), T = this.tmp, t = this.t;
+    if (!this.g) this.prepare();
+    const { w, h, dpr, k, ox, oy } = this.g, c = this.cv.getContext('2d'), t = this.t;
     c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, w, h);
     const cx = w / 2, cy = oy + AY * k;
     const kick = this.amp * Math.pow(1 - ((this.beat * 1.9) % 1), 3), z = 1 + 0.035 * kick;
-    const stamp = (x, img) => { x.save(); x.translate(cx, cy); x.scale(z, z); x.translate(-cx, -cy); x.drawImage(img, 0, 0, w, h); x.restore(); };
+    // Malt einen Umriss des Logos in einer Farbe. groesse = 1 ist normal, beim Beat etwas mehr
+    const logo = (umriss, farbe, groesse = z) => {
+      c.save(); c.translate(cx, cy); c.scale(k * groesse, k * groesse); c.translate(-AX, -AY);
+      c.fillStyle = farbe; c.fill(umriss, 'evenodd'); c.restore();
+    };
 
     const u = t - 0.5;
     if (this.f < 1) {
@@ -268,35 +255,18 @@ class Hero {
         const d = Math.hypot(s[0] - AX, (s[1] - AY) * 1.1), g = out((u - 0.55 - d / 210) / 1.1);
         this.blot(p, ox + s[0] * k, oy + s[1] * k, 50 * k * g, i, s[0] < AX ? -1 : 1, 3);
       });
-      [[S.ink], [S.word]].forEach(([img]) => {
-        T.x.clearRect(0, 0, w, h); T.x.fillStyle = INK; T.x.fill(p);
-        T.x.globalCompositeOperation = 'source-in'; T.x.drawImage(img, 0, 0, w, h); T.x.globalCompositeOperation = 'source-over';
-        c.drawImage(T.c, 0, 0, w, h);
-      });
-    } else { stamp(c, S.ink); stamp(c, S.word); }
+      c.save(); c.clip(p); logo(this.klecks, INK, 1); logo(this.schrift, BONE, 1); c.restore();
+    } else { logo(this.klecks, INK); logo(this.schrift, BONE); }
     }
 
-    // 3. Eigene Kleckse, immer gespiegelt
-    const user = new Path2D();
-    this.drops.forEach((d) => {
-      const R = d.R * out(d.age / 0.35) * (1 - Math.pow(clamp((d.age - d.life + 1.2) / 1.2, 0, 1), 2));
-      this.blot(user, d.x, d.y, R, d.seed, 1, 5); this.blot(user, w - d.x, d.y, R, d.seed, -1, 5);
-    });
-    c.fillStyle = INK; if (this.f < 1) c.fill(user);
-
-    // 4. Play: die Tinte flutet die Bühne, das Logo kippt ins Negativ
+    // 3. Play: die Tinte flutet die Bühne, das Logo kippt ins Negativ
     const b = this.btn.getBoundingClientRect(), r = this.root.getBoundingClientRect(), s = w / r.width;
       const bx = (b.left + b.width / 2 - r.left) * s, by = (b.top + b.height / 2 - r.top) * s;
     if (this.f > 0) {
       const e = this.f * this.f * (3 - 2 * this.f), R = 30 + e * Math.hypot(w / 2, h) * 1.3, p = new Path2D();
       if (this.f >= 1) p.rect(0, 0, w, h); else { this.blot(p, bx, by, R, 21, 1, 11, 0.3); this.blot(p, bx, by, R, 21, -1, 11, 0.3); }
       c.fillStyle = INK; c.fill(p);
-      T.x.clearRect(0, 0, w, h);
-      stamp(T.x, S.inkN);
-      T.x.globalCompositeOperation = 'xor'; stamp(T.x, S.wordN); T.x.globalCompositeOperation = 'source-over';
-      T.x.fillStyle = BONE; T.x.fill(user);
-      T.x.globalCompositeOperation = 'destination-in'; T.x.fill(p); T.x.globalCompositeOperation = 'source-over';
-      c.drawImage(T.c, 0, 0, w, h);
+      c.save(); c.clip(p); logo(this.beide, BONE); c.restore(); // beide Umrisse zusammen: wo sie sich überlagern, bleibt es dunkel
     }
 
     // Scrollen: Tinte läuft herunter, der Schriftzug wandert in die Kopfzeile
@@ -305,11 +275,11 @@ class Hero {
       if (p > 0.001) {
         const P = this.curtain(p, w, h), m = soft((p - 0.74) / 0.24), small = w < 700, z = 1 + ((small ? 0.4 : 0.3) - 1) * m, tx = small ? 84 : 128, ty = small ? 36 : 38;
         // Schriftzug: auf Papier dunkel, auf Tinte hell, damit er überall lesbar bleibt
-        const word = (img) => { c.save(); c.translate(cx + (tx - cx) * m, cy + (ty - cy) * m); c.scale(z, z); c.translate(-cx, -cy); c.drawImage(img, 0, 0, w, h); c.restore(); };
-        if (m > 0 && this.f < 0.5) word(S.wordI);
-        c.fillStyle = INK; c.fill(P, 'evenodd'); c.save(); c.clip(P, 'evenodd'); word(S.word); c.restore();
+        const word = (farbe) => { c.save(); c.translate((tx - cx) * m, (ty - cy) * m); logo(this.schrift, farbe, z); c.restore(); };
+        if (m > 0 && this.f < 0.5) word(INK);
+        c.fillStyle = INK; c.fill(P, 'evenodd'); c.save(); c.clip(P, 'evenodd'); word(BONE); c.restore();
       }
-      this.ctl.style.opacity = 1 - clamp(now * 4.5, 0, 1); this.ctl.style.visibility = now > 0.25 ? 'hidden' : 'visible'; this.hint.style.opacity = 1 - clamp(p * 6, 0, 1);
+      this.ctl.style.opacity = 1 - clamp(now * 4.5, 0, 1); this.ctl.style.visibility = now > 0.25 ? 'hidden' : 'visible';
       this.sec.style.opacity = soft((p - 0.8) / 0.18);
       // Kopfzeile wird schwarz, sobald der Schriftzug oben links angekommen ist
       this.head.classList.toggle('fest', p > 0.985);
@@ -321,7 +291,7 @@ class Hero {
       });
     }
 
-    // 5. Deine Balken als Equalizer
+    // 4. Deine Balken als Equalizer
     [this.bl, this.br].forEach((box, side) => {
       const n = w < 700 ? 4 : 5, skip = side ? 0 : box.children.length - n; // am Handy fehlt der äußerste Balken
       for (let i = 0; i < n; i++) {
